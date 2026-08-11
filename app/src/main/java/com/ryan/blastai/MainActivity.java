@@ -1,25 +1,83 @@
 package com.ryan.blastai;
 
-import android.app.*;
-import android.content.*;
-import android.graphics.Color;
-import android.net.Uri;
+import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.*;
+import android.view.Gravity;
 import android.widget.*;
 
 public class MainActivity extends Activity {
     TextView status;
-    @Override public void onCreate(Bundle b) { super.onCreate(b);
-        LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(32,48,32,32);
-        TextView title=new TextView(this); title.setText("Blast AI"); title.setTextSize(28); title.setTextColor(Color.BLACK); l.addView(title);
-        TextView info=new TextView(this); info.setText("Bot ringan khusus 2048 Blast. Membaca papan dari layar lalu memilih pasangan angka yang sama."); info.setTextSize(16); l.addView(info);
-        status=new TextView(this); status.setText("Status: belum diaktifkan"); status.setPadding(0,32,0,32); l.addView(status);
-        Button access=new Button(this); access.setText("1. Aktifkan Accessibility"); access.setOnClickListener(v->{ startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }); l.addView(access);
-        Button game=new Button(this); game.setText("2. Buka 2048 Blast"); game.setOnClickListener(v->{ try { Intent i=getPackageManager().getLaunchIntentForPackage("com.unicostudio.blast2048"); if(i!=null) startActivity(i); else Toast.makeText(this,"2048 Blast belum terpasang",Toast.LENGTH_LONG).show(); } catch(Exception e){} }); l.addView(game);
-        Button start=new Button(this); start.setText("3. Mulai / Berhenti Bot"); start.setOnClickListener(v->{ BlastAccessibilityService.RUNNING=!BlastAccessibilityService.RUNNING; status.setText("Bot: "+(BlastAccessibilityService.RUNNING?"AKTIF":"BERHENTI")); }); l.addView(start);
-        TextView note=new TextView(this); note.setText("Catatan: versi awal menggunakan computer vision ringan berbasis warna. Uji dulu beberapa langkah; jangan gunakan power-up otomatis."); note.setTextSize(13); note.setPadding(0,24,0,0); l.addView(note);
-        setContentView(l);
+    SeekBar topBar, bottomBar;
+    Button accessibility, start, stop;
+
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(32,32,32,32);
+
+        TextView title = new TextView(this);
+        title.setText("BlastAI v2");
+        title.setTextSize(28);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView info = new TextView(this);
+        info.setText("\nBot 2048 Blast: baca papan 8×5 → cari kelompok → tap satu tile → baca ulang.\n\nPastikan game berada dalam posisi portrait dan papan terlihat penuh.");
+        info.setTextSize(16);
+        root.addView(info);
+
+        status = new TextView(this);
+        status.setText("Status: cek Accessibility...");
+        status.setTextSize(16);
+        root.addView(status);
+
+        accessibility = new Button(this);
+        accessibility.setText("Buka Pengaturan Accessibility");
+        root.addView(accessibility);
+        accessibility.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+
+        TextView t1 = new TextView(this);
+        t1.setText("\nBatas atas papan: 10% layar");
+        root.addView(t1);
+        topBar = new SeekBar(this);
+        topBar.setMax(30); topBar.setProgress(12);
+        root.addView(topBar);
+
+        TextView t2 = new TextView(this);
+        t2.setText("Batas bawah papan: 90% layar");
+        root.addView(t2);
+        bottomBar = new SeekBar(this);
+        bottomBar.setMax(100); bottomBar.setProgress(82);
+        root.addView(bottomBar);
+
+        start = new Button(this);
+        start.setText("START BOT");
+        root.addView(start);
+        start.setOnClickListener(v -> {
+            BlastAccessibilityService.startBot(
+                topBar.getProgress() / 100f,
+                bottomBar.getProgress() / 100f
+            );
+            status.setText("Status: BOT AKTIF");
+        });
+
+        stop = new Button(this);
+        stop.setText("STOP BOT");
+        root.addView(stop);
+        stop.setOnClickListener(v -> {
+            BlastAccessibilityService.stopBot();
+            status.setText("Status: BOT BERHENTI");
+        });
+
+        setContentView(root);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        status.setText(BlastAccessibilityService.isRunning()
+                ? "Status: BOT AKTIF" : "Status: siap");
     }
 }

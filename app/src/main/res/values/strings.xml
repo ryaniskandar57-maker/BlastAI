@@ -1,1 +1,4 @@
-<resources><string name="app_name">Blast AI</string></resources>
+<resources>
+    <string name="app_name">BlastAI v2</string>
+    <string name="accessibility_description">BlastAI membaca papan 2048 Blast dan melakukan tap otomatis pada kelompok angka terbaik.</string>
+</resources>

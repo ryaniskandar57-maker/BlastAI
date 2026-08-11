@@ -5,63 +5,168 @@ import android.accessibilityservice.GestureDescription;
 import android.graphics.*;
 import android.os.*;
 import android.view.accessibility.AccessibilityEvent;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class BlastAccessibilityService extends AccessibilityService {
-    public static volatile boolean RUNNING=false;
-    private Handler h;
-    private boolean busy=false;
-    private static final int ROWS=8, COLS=5;
-    private static final int[][] KNOWN={{104,176,162,8},{139,187,227,4},{211,131,78,16},{148,113,205,2}};
+    private static BlastAccessibilityService instance;
+    private static final AtomicBoolean running = new AtomicBoolean(false);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private float boardTop = .12f, boardBottom = .82f;
+    private long lastTap = 0;
 
-    @Override public void onServiceConnected(){ super.onServiceConnected(); h=new Handler(Looper.getMainLooper()); }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e){ if(RUNNING && !busy && e.getPackageName()!=null && e.getPackageName().toString().equals("com.unicostudio.blast2048")) schedule(); }
-    @Override public void onInterrupt(){ }
-    private void schedule(){ busy=true; h.postDelayed(()->take(),650); }
-    private void take(){ if(Build.VERSION.SDK_INT<30){busy=false;return;} takeScreenshot(0,getMainExecutor(),new TakeScreenshotCallback(){
-        @Override public void onSuccess(ScreenshotResult r){ Bitmap b=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace()); if(b!=null){ Bitmap c=b.copy(Bitmap.Config.ARGB_8888,false); b.recycle(); r.getHardwareBuffer().close(); decide(c); c.recycle(); } else finish(); }
-        @Override public void onFailure(int e){ finish(); }
-    }); }
-    private void finish(){ busy=false; }
+    @Override public void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+    }
 
-    private void decide(Bitmap b){
-        int w=b.getWidth(), hh=b.getHeight();
-        // Board geometry is normalized from the supplied 686x1536 screenshot; this also works on 720x1600.
-        float left=.036f, right=.964f, top=.123f, bottom=.798f;
-        float cw=(right-left)*w/COLS, ch=(bottom-top)*hh/ROWS;
-        int[][] a=new int[ROWS][COLS];
-        for(int r=0;r<ROWS;r++) for(int c=0;c<COLS;c++){
-            int x=Math.round((left+(c+.5f)*(right-left)/COLS)*w);
-            int y=Math.round((top+(r+.5f)*(bottom-top)/ROWS)*hh);
-            // sample away from the white number glyph
-            int sx=Math.max(0,Math.round(x-cw*.28f)), sy=Math.max(0,Math.round(y-ch*.28f));
-            int rgb=b.getPixel(Math.min(w-1,sx),Math.min(hh-1,sy));
-            a[r][c]=nearest(rgb);
+    @Override public void onDestroy() {
+        running.set(false);
+        instance = null;
+        super.onDestroy();
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+    @Override public void onInterrupt() {}
+
+    public static boolean isRunning() { return running.get(); }
+
+    public static void startBot(float top, float bottom) {
+        if (instance == null) return;
+        instance.boardTop = Math.max(.05f, Math.min(.30f, top));
+        instance.boardBottom = Math.max(.65f, Math.min(.95f, bottom));
+        running.set(true);
+        instance.loop();
+    }
+
+    public static void stopBot() { running.set(false); }
+
+    private void loop() {
+        if (!running.get()) return;
+        takeScreenshot(0, new TakeScreenshotCallback() {
+            @Override public void onSuccess(TakeScreenshotResult result) {
+                Bitmap bmp = result.getHardwareBuffer() == null ? null :
+                    Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(), result.getColorSpace());
+                if (bmp == null) { schedule(); return; }
+                Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
+                bmp.recycle();
+                result.getHardwareBuffer().close();
+                analyze(copy);
+            }
+            @Override public void onFailure(int errorCode) { schedule(); }
+        }, new Handler(Looper.getMainLooper()));
+    }
+
+    private void analyze(Bitmap screen) {
+        int w = screen.getWidth(), h = screen.getHeight();
+        int left = Math.round(w * .035f);
+        int right = Math.round(w * .965f);
+        int top = Math.round(h * boardTop);
+        int bottom = Math.round(h * boardBottom);
+        if (right <= left || bottom <= top) { screen.recycle(); schedule(); return; }
+
+        int cw = (right-left)/5, ch = (bottom-top)/8;
+        List<Bitmap> crops = new ArrayList<>();
+        for (int r=0;r<8;r++) for(int c=0;c<5;c++) {
+            int x = left+c*cw, y=top+r*ch;
+            int padX = Math.max(2, cw/7), padY=Math.max(2,ch/7);
+            crops.add(Bitmap.createBitmap(screen,
+                x+padX, y+padY,
+                Math.max(1,cw-2*padX), Math.max(1,ch-2*padY)));
         }
-        Move m=bestMove(a);
-        if(m==null){ finish(); return; }
-        // A short swipe from one equal tile toward the other. This is the native control described by the game.
-        int x1=Math.round((left+(m.c1+.5f)*(right-left)/COLS)*w);
-        int y1=Math.round((top+(m.r1+.5f)*(bottom-top)/ROWS)*hh);
-        int x2=Math.round((left+(m.c2+.5f)*(right-left)/COLS)*w);
-        int y2=Math.round((top+(m.r2+.5f)*(bottom-top)/ROWS)*hh);
-        Path p=new Path(); p.moveTo(x1,y1); p.lineTo(x2,y2);
-        GestureDescription.StrokeDescription s=new GestureDescription.StrokeDescription(p,0,180);
-        dispatchGesture(new GestureDescription.Builder().addStroke(s).build(),new GestureResultCallback(){@Override public void onCompleted(GestureDescription g){h.postDelayed(()->{busy=false;if(RUNNING) schedule();},550);}@Override public void onCancelled(GestureDescription g){finish();}},h);
+        screen.recycle();
+        recognize(crops, new ArrayList<>(), 0, w, h, left, top, cw, ch);
     }
-    private int nearest(int rgb){
-        int r=Color.red(rgb),g=Color.green(rgb),b=Color.blue(rgb); int best=0,bd=999999;
-        for(int[] k:KNOWN){int d=(r-k[0])*(r-k[0])+(g-k[1])*(g-k[1])+(b-k[2])*(b-k[2]); if(d<bd){bd=d;best=k[3];}}
-        return bd<4500?best:0;
-    }
-    static class Move{int r1,c1,r2,c2,v; Move(int a,int b,int c,int d,int e){r1=a;c1=b;r2=c;c2=d;v=e;}}
-    private Move bestMove(int[][] a){
-        Move best=null;
-        for(int r=0;r<ROWS;r++) for(int c=0;c<COLS;c++) if(a[r][c]>0){
-            if(c+1<COLS && a[r][c]==a[r][c+1]) best=better(best,new Move(r,c,r,c+1,a[r][c]));
-            if(r+1<ROWS && a[r][c]==a[r+1][c]) best=better(best,new Move(r,c,r+1,c,a[r][c]));
+
+    private void recognize(List<Bitmap> crops, List<Integer> vals, int i,
+                           int sw,int sh,int left,int top,int cw,int ch) {
+        if (i >= crops.size()) {
+            for (Bitmap b:crops) if(!b.isRecycled()) b.recycle();
+            chooseAndTap(vals, sw, sh, left, top, cw, ch);
+            return;
         }
-        return best;
+        Bitmap b=crops.get(i);
+        InputImage image=InputImage.fromBitmap(b,0);
+        TextRecognizer rec=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        final int idx=i;
+        rec.process(image).addOnSuccessListener(result -> {
+            String s=result.getText().replaceAll("[^0-9]","");
+            int v=parseTile(s);
+            vals.add(v);
+            rec.close();
+            recognize(crops,vals,idx+1,sw,sh,left,top,cw,ch);
+        }).addOnFailureListener(e -> {
+            vals.add(0); rec.close();
+            recognize(crops,vals,idx+1,sw,sh,left,top,cw,ch);
+        });
     }
-    private Move better(Move x,Move y){ if(x==null)return y; if(y.v>x.v)return y; return x; }
+
+    private int parseTile(String s) {
+        if (s.length()==0) return 0;
+        // Prefer known tile values; OCR can duplicate digits or add noise.
+        int[] allowed={512,256,128,64,32,16,8,4,2};
+        for(int v:allowed) if(s.contains(String.valueOf(v))) return v;
+        try {
+            int n=Integer.parseInt(s);
+            for(int v:allowed) if(n==v) return v;
+        } catch(Exception ignored){}
+        return 0;
+    }
+
+    private void chooseAndTap(List<Integer> a,int sw,int sh,int left,int top,int cw,int ch) {
+        if (a.size()!=40 || !running.get()) { schedule(); return; }
+        boolean[] seen=new boolean[40];
+        Group best=null;
+        for(int i=0;i<40;i++) {
+            if(a.get(i)<=0 || seen[i]) continue;
+            int value=a.get(i);
+            ArrayDeque<Integer> q=new ArrayDeque<>();
+            ArrayList<Integer> cells=new ArrayList<>();
+            q.add(i); seen[i]=true;
+            while(!q.isEmpty()) {
+                int p=q.remove();
+                cells.add(p);
+                int r=p/5,c=p%5;
+                int[] nb={r>0?p-5:-1,r<7?p+5:-1,c>0?p-1:-1,c<4?p+1:-1};
+                for(int n:nb) if(n>=0 && !seen[n] && a.get(n)==value) {
+                    seen[n]=true; q.add(n);
+                }
+            }
+            if(cells.size()>=2) {
+                double score=cells.size()*1000.0 + value*cells.size()*2.0;
+                // Small preference for groups away from extreme edges.
+                double center=0;
+                for(int p:cells) center += Math.abs((p%5)-2);
+                score -= center*2;
+                if(best==null || score>best.score) best=new Group(cells,score);
+            }
+        }
+        if(best==null) { schedule(); return; }
+
+        int target=best.cells.get(best.cells.size()/2);
+        int r=target/5,c=target%5;
+        float x=left+(c+.5f)*cw;
+        float y=top+(r+.5f)*ch;
+        long now=System.currentTimeMillis();
+        if(now-lastTap<1100){ schedule(); return; }
+        lastTap=now;
+        Path path=new Path();
+        path.moveTo(x,y);
+        GestureDescription.StrokeDescription stroke=
+            new GestureDescription.StrokeDescription(path,0,80);
+        GestureDescription gesture=new GestureDescription.Builder().addStroke(stroke).build();
+        dispatchGesture(gesture,new GestureResultCallback(){
+            @Override public void onCompleted(GestureDescription g){ schedule(); }
+            @Override public void onCancelled(GestureDescription g){ schedule(); }
+        },handler);
+    }
+
+    private void schedule(){ if(running.get()) handler.postDelayed(this::loop,1200); }
+
+    private static class Group {
+        ArrayList<Integer> cells; double score;
+        Group(ArrayList<Integer> c,double s){cells=c;score=s;}
+    }
 }
