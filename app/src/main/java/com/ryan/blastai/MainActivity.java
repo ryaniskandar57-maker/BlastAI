@@ -14,12 +14,13 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(32,32,32,32);
 
         TextView title = new TextView(this);
-        title.setText("BlastAI v2");
+        title.setText("BlastAI v2.1");
         title.setTextSize(28);
         title.setGravity(Gravity.CENTER);
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
@@ -37,20 +38,25 @@ public class MainActivity extends Activity {
         accessibility = new Button(this);
         accessibility.setText("Buka Pengaturan Accessibility");
         root.addView(accessibility);
-        accessibility.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        accessibility.setOnClickListener(v ->
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
         TextView t1 = new TextView(this);
         t1.setText("\nBatas atas papan: 10% layar");
         root.addView(t1);
+
         topBar = new SeekBar(this);
-        topBar.setMax(30); topBar.setProgress(12);
+        topBar.setMax(30);
+        topBar.setProgress(12);
         root.addView(topBar);
 
         TextView t2 = new TextView(this);
         t2.setText("Batas bawah papan: 90% layar");
         root.addView(t2);
+
         bottomBar = new SeekBar(this);
-        bottomBar.setMax(100); bottomBar.setProgress(82);
+        bottomBar.setMax(100);
+        bottomBar.setProgress(82);
         root.addView(bottomBar);
 
         start = new Button(this);

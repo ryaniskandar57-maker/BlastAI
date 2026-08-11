@@ -1,0 +1,23 @@
+BlastAI v2.1 — cloud-build repair
+
+Perbaikan utama:
+1. Root Android Gradle Plugin diubah dari 8.9.2 menjadi 8.7.3.
+   Workflow tetap menggunakan Gradle 8.9.
+   AGP 8.7.x kompatibel dengan Gradle 8.9.
+
+2. Menghapus duplikasi resource AppTheme.
+   Project v2 memiliki AppTheme di styles.xml dan themes.xml.
+   v2.1 hanya mempertahankan themes.xml.
+
+3. Dependency ML Kit Text Recognition tetap dipertahankan.
+   Fitur OCR papan 8x5 tetap menjadi dasar deteksi kelompok.
+
+4. Workflow memakai actions/checkout@v5 dan actions/setup-java@v5.
+   Ini mengurangi warning deprecation yang terlihat pada workflow sebelumnya.
+
+Tujuan bot tidak diubah:
+- Accessibility Service
+- screenshot papan 8x5
+- OCR tile
+- deteksi kelompok angka yang saling bersebelahan
+- satu tap pada satu lokasi dalam kelompok terpilih
